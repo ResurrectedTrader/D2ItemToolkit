@@ -30,7 +30,7 @@ import {
   ItemTooltipSection,
   type ItemTooltipContext,
 } from './ItemTooltip.js';
-import { RecordSections } from './RecordSections.js';
+import { RecordSections, SectionTables } from './RecordSections.js';
 import { EquipRequirements } from './EquipRequirements.js';
 import { RequiredLevelCalculator } from './RequiredLevelCalculator.js';
 import { SetTable, type SetItemRecord } from '../Tables/SetTable.js';
@@ -400,6 +400,14 @@ export class TooltipEngine {
   private readonly level: RequiredLevelCalculator;
   private readonly socketStats: SocketStatSynthesis;
   private readonly rangesReconstructor: RolledRangeReconstructor;
+
+  // Every render composes through RecordSections, whose tables were rebuilt per call: ~0.75ms of
+  // a weapon's damage(), nearly all of it PropertiesTable and GemTable.
+  private sectionTablesCache: SectionTables | null = null;
+
+  private get sectionTables(): SectionTables {
+    return (this.sectionTablesCache ??= new SectionTables(this.data, this.items, this.types));
+  }
 
   private constructor(data: D2DataFiles) {
     this.data = data;
@@ -1661,6 +1669,7 @@ export class TooltipEngine {
       options.clientPlayer === null || options.clientPlayer === undefined
         ? null
         : ItemRecordReader.readViewer(options.clientPlayer),
+      this.sectionTables,
     );
 
     const context = sections.createContext(
