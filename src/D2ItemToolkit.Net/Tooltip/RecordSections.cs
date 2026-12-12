@@ -55,6 +55,51 @@ namespace D2ItemToolkit
 
     // Builds the 18 buffers from a v2 record plus the embedded tables. Writers not yet implemented
     // return null, which the composer treats as "section does not apply".
+    /// <summary>
+    /// The tables a <see cref="RecordSections"/> reads, which depend only on the game data. Built
+    /// once per engine: building them is most of the cost of composing one tooltip (PropertiesTable
+    /// and GemTable walk every row, the gem table against every item code), and none of them holds
+    /// anything per item, so one set serves every render, from any thread.
+    /// </summary>
+    internal sealed class SectionTables
+    {
+        internal readonly D2DataFiles Data;
+        internal readonly ItemTable Items;
+        internal readonly ItemTypeTree Types;
+        internal readonly ItemNameBuilder Names;
+        internal readonly MissileTable Missiles;
+        internal readonly GemTable Gems;
+        internal readonly PropertyApplier PropertyApplier;
+        internal readonly SkillDamage SkillDamage;
+        internal readonly RequiredLevelCalculator RequiredLevel;
+        internal readonly EquipRequirements Requirements;
+        internal readonly AttackSpeedCalculator AttackSpeed;
+
+        private SectionTables(D2DataFiles data, ItemTable items, ItemTypeTree types)
+        {
+            Data = data;
+            Items = items;
+            Types = types;
+            Names = new ItemNameBuilder(data, items, types);
+            Missiles = new MissileTable(data.Missiles, data.ElementTypes);
+            Gems = new GemTable(data.Gems, items);
+            PropertyApplier = new PropertyApplier(data, items, types);
+            SkillDamage = new SkillDamage(data.SkillRows);
+            Gems.ResolvePropertyCodesWith(PropertyApplier.Properties.RowForCode);
+            RequiredLevel = new RequiredLevelCalculator(data, items);
+            Requirements = new EquipRequirements(data, items);
+            AttackSpeed = new AttackSpeedCalculator(data, items);
+        }
+
+        internal static SectionTables Build(D2DataFiles data, ItemTable items, ItemTypeTree types)
+        {
+            if (data == null) throw new ArgumentNullException("data");
+            if (items == null) throw new ArgumentNullException("items");
+            if (types == null) throw new ArgumentNullException("types");
+            return new SectionTables(data, items, types);
+        }
+    }
+
     internal sealed class RecordSections : IItemTooltipSections
     {
         private const int StatSockets = 194;
@@ -146,31 +191,42 @@ namespace D2ItemToolkit
             // class offset. Null falls back to the viewer, which is right whenever they are the
             // same unit, and that is every case but a merc panel.
             ItemViewer clientPlayer = null)
+            : this(SectionTables.Build(data, items, types), item, viewer, stats, sockets, baseStats,
+                socketUnits, clientPlayer)
         {
-            if (data == null) throw new ArgumentNullException("data");
-            if (items == null) throw new ArgumentNullException("items");
-            if (types == null) throw new ArgumentNullException("types");
+        }
+
+        internal RecordSections(
+            SectionTables tables,
+            ItemIdentity item,
+            ItemViewer viewer,
+            IDictionary<int, int> stats,
+            IDictionary<int, uint> sockets,
+            IDictionary<int, int> baseStats,
+            IList<ItemUnit> socketUnits,
+            ItemViewer clientPlayer = null)
+        {
+            if (tables == null) throw new ArgumentNullException("tables");
             if (item == null) throw new ArgumentNullException("item");
 
-            _data = data;
-            _items = items;
-            _types = types;
+            _data = tables.Data;
+            _items = tables.Items;
+            _types = tables.Types;
             _item = item;
             _viewer = viewer;
             _clientPlayer = clientPlayer ?? viewer;
             _stats = stats ?? new Dictionary<int, int>();
-            _names = new ItemNameBuilder(data, items, types);
+            _names = tables.Names;
             _sockets = sockets ?? new SortedDictionary<int, uint>();
             _baseStats = baseStats ?? new Dictionary<int, int>();
             _socketUnits = socketUnits;
-            _missiles = new MissileTable(data.Missiles, data.ElementTypes);
-            _gemTable = new GemTable(data.Gems, items);
-            _propertyApplier = new PropertyApplier(data, items, types);
-            _skillDamage = new SkillDamage(data.SkillRows);
-            _gemTable.ResolvePropertyCodesWith(_propertyApplier.Properties.RowForCode);
-            _requiredLevel = new RequiredLevelCalculator(data, items);
-            _requirements = new EquipRequirements(data, items);
-            _attackSpeed = new AttackSpeedCalculator(data, items);
+            _missiles = tables.Missiles;
+            _gemTable = tables.Gems;
+            _propertyApplier = tables.PropertyApplier;
+            _skillDamage = tables.SkillDamage;
+            _requiredLevel = tables.RequiredLevel;
+            _requirements = tables.Requirements;
+            _attackSpeed = tables.AttackSpeed;
         }
 
         public string LineTerminator

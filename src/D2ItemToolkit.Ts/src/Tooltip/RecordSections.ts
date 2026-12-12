@@ -241,6 +241,39 @@ const NoViewerSpeedOffset = 5;
 
 /** C# `string.IsNullOrEmpty`. */
 
+/**
+ * The tables a RecordSections reads, which depend only on the game data. Built once per engine:
+ * building them is most of the cost of composing one tooltip (PropertiesTable and GemTable walk
+ * every row, the gem table against every item code), and none of them holds anything per item.
+ */
+export class SectionTables {
+  readonly names: ItemNameBuilder;
+  readonly missiles: MissileTable;
+  readonly gems: GemTable;
+  readonly propertyApplier: PropertyApplier;
+  readonly skillDamage: SkillDamage;
+  readonly requiredLevel: RequiredLevelCalculator;
+  readonly requirements: EquipRequirements;
+  readonly attackSpeed: AttackSpeedCalculator;
+
+  constructor(
+    readonly data: D2DataFiles,
+    readonly items: ItemTable,
+    readonly types: ItemTypeTree,
+  ) {
+    this.names = new ItemNameBuilder(data, items, types);
+    this.missiles = new MissileTable(data.missiles, data.elementTypes);
+    this.gems = new GemTable(data.gems, items);
+    const propertyApplier = new PropertyApplier(data, items, types);
+    this.propertyApplier = propertyApplier;
+    this.skillDamage = new SkillDamage(data.skillRows);
+    this.gems.resolvePropertyCodesWith(code => propertyApplier.properties.rowForCode(code));
+    this.requiredLevel = new RequiredLevelCalculator(data, items);
+    this.requirements = new EquipRequirements(data, items);
+    this.attackSpeed = new AttackSpeedCalculator(data, items);
+  }
+}
+
 // Builds the 18 buffers from a v2 record plus the embedded tables. Writers not yet implemented
 // return null, which the composer treats as "section does not apply".
 export class RecordSections implements IItemTooltipSections {
@@ -296,11 +329,14 @@ export class RecordSections implements IItemTooltipSections {
     // Null falls back to the viewer, which is right whenever they are the same unit, and that is
     // every case but a merc panel.
     clientPlayer: ItemViewer | null = null,
+    // The engine's shared tables, built for these same data, items and types; null builds a set.
+    tables: SectionTables | null = null,
   ) {
     if (data === null) throw new Error('data');
     if (items === null) throw new Error('items');
     if (types === null) throw new Error('types');
     if (item === null) throw new Error('item');
+    tables ??= new SectionTables(data, items, types);
 
     this.data = data;
     this.items = items;
@@ -309,20 +345,17 @@ export class RecordSections implements IItemTooltipSections {
     this.viewer = viewer;
     this.clientPlayer = clientPlayer ?? viewer;
     this.stats = stats ?? new Map<number, number>();
-    this.names = new ItemNameBuilder(data, items, types);
+    this.names = tables.names;
     this.sockets = sockets ?? new Map<number, number>();
     this.baseStats = baseStats ?? new Map<number, number>();
     this.socketUnits = socketUnits;
-    this.missiles = new MissileTable(data.missiles, data.elementTypes);
-    this.gemTable = new GemTable(data.gems, items);
-    this.propertyApplier = new PropertyApplier(data, items, types);
-    this.skillDamage = new SkillDamage(data.skillRows);
-    this.gemTable.resolvePropertyCodesWith(code =>
-      this.propertyApplier.properties.rowForCode(code),
-    );
-    this.requiredLevel = new RequiredLevelCalculator(data, items);
-    this.requirements = new EquipRequirements(data, items);
-    this.attackSpeed = new AttackSpeedCalculator(data, items);
+    this.missiles = tables.missiles;
+    this.gemTable = tables.gems;
+    this.propertyApplier = tables.propertyApplier;
+    this.skillDamage = tables.skillDamage;
+    this.requiredLevel = tables.requiredLevel;
+    this.requirements = tables.requirements;
+    this.attackSpeed = tables.attackSpeed;
   }
 
   get lineTerminator(): string | null {

@@ -40,6 +40,10 @@ namespace D2ItemToolkit
         private readonly SocketStatSynthesis _socketStats;
         private readonly RolledRangeReconstructor _ranges;
 
+        // Every render composes through RecordSections, whose tables were rebuilt per call: ~0.75ms
+        // of a weapon's Damage(), nearly all of it PropertiesTable and GemTable.
+        private readonly Lazy<SectionTables> _sectionTables;
+
         private TooltipEngine(D2DataFiles data)
         {
             _data = data;
@@ -58,6 +62,7 @@ namespace D2ItemToolkit
             _socketStats = new SocketStatSynthesis(data, _items, _types);
             _ranges = new RolledRangeReconstructor(
                 data, _items, _types, new MagicAffixTable(data), _sets);
+            _sectionTables = new Lazy<SectionTables>(() => SectionTables.Build(data, _items, _types));
         }
 
         /// <summary>The tables shipped inside this assembly. Built once, then reused.</summary>
@@ -1438,7 +1443,7 @@ namespace D2ItemToolkit
             }
 
             var sections = new RecordSections(
-                _data, _items, _types, identity, player, stats,
+                _sectionTables.Value, identity, player, stats,
                 includeSockets
                     ? ItemStatReader.ReadSockets(item)
                     : new SortedDictionary<int, uint>(),
